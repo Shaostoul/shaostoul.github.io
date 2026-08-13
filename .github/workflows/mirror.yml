@@ -1,0 +1,55 @@
+name: Mirror united-humanity.us
+
+# Pull-based on purpose: this repo's own GITHUB_TOKEN can read the public
+# Humanity repo and publish Pages for THIS repo, so no cross-repo secrets
+# exist to leak or expire. Hourly is fresh enough for a disaster mirror;
+# the workflow_dispatch button gives an instant refresh after big releases.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout Humanity (source of truth)
+        uses: actions/checkout@v4
+        with:
+          repository: Shaostoul/Humanity
+
+      - name: Build the web root with the ONE layout script
+        # The same script CI's deploy and the VPS provisioner use, so the
+        # mirror can never drift from the real site's structure.
+        run: |
+          chmod +x scripts/sync-web-root.sh
+          ./scripts/sync-web-root.sh "$PWD" "$PWD/_site"
+          # Pages serves 404.html for unknown routes; reuse the homepage so
+          # deep links degrade to the landing page instead of a GitHub 404.
+          cp "$PWD/_site/index.html" "$PWD/_site/404.html"
+          # No Jekyll pass: files are served byte-for-byte.
+          touch "$PWD/_site/.nojekyll"
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v4
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
